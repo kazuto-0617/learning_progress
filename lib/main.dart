@@ -1,0 +1,464 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_time_duration_picker/flutter_time_duration_picker.dart';
+
+/// 学習項目（マスタ）
+class Subject {
+  Subject({required this.id, required this.name, required this.normalizedName});
+
+  final int id;
+  String name;
+
+  /// 重複チェック用（English / english を同一扱いにする等）
+  final String normalizedName;
+}
+
+/// 学習ログ（記録）
+class StudyLog {
+  StudyLog({
+    required this.id,
+    required this.subjectId,
+    required this.durationMinutes,
+    required this.memo,
+    required this.createdAt,
+  });
+
+  final int id;
+  final int subjectId;
+  final int durationMinutes;
+  final String memo;
+  final DateTime createdAt;
+}
+
+void main() {
+  runApp(const LearningProgressApp());
+}
+
+class LearningProgressApp extends StatelessWidget {
+  const LearningProgressApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: '学習進捗アプリ',
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
+        useMaterial3: true,
+      ),
+      home: const HomeScreen(),
+    );
+  }
+}
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  // ---- マスタ/ログ ----
+  final List<Subject> _subjects = [];
+  final List<StudyLog> _logs = [];
+
+  int? _selectedSubjectId;
+
+  // ---- 入力状態 ----
+  Duration _duration = Duration.zero;
+  final TextEditingController _memoController = TextEditingController();
+  final TextEditingController _newSubjectController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+
+    // 初期データ（仮）
+    _subjects.addAll([
+      Subject(id: 1, name: '英語', normalizedName: _normalizeSubjectName('英語')),
+      Subject(
+        id: 2,
+        name: 'Flutter',
+        normalizedName: _normalizeSubjectName('Flutter'),
+      ),
+    ]);
+
+    _selectedSubjectId = _subjects.first.id;
+  }
+
+  @override
+  void dispose() {
+    _memoController.dispose();
+    _newSubjectController.dispose();
+    super.dispose();
+  }
+
+  // ---- 文字の正規化（最低限：前後空白＋小文字）----
+  // ※「英語」と「English」を同一扱いにするのは別途“別名/同義語”設計が必要
+  String _normalizeSubjectName(String s) => s.trim().toLowerCase();
+
+  // ---- 表示用フォーマット ----
+  String _formatMinutes(int total) {
+    final h = total ~/ 60;
+    final m = total % 60;
+    if (h == 0) return '$m分';
+    if (m == 0) return '$h時間';
+    // braces警告が気になるなら連結で回避可：'$h時間$m' '分'
+    return '$h時間${m}分';
+  }
+
+  String _formatDateTime(DateTime dt) {
+    final y = dt.year.toString().padLeft(4, '0');
+    final mo = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    final h = dt.hour.toString().padLeft(2, '0');
+    final mi = dt.minute.toString().padLeft(2, '0');
+    return '$y/$mo/$d $h:$mi';
+  }
+
+  Subject? _findSubject(int id) {
+    for (final s in _subjects) {
+      if (s.id == id) return s;
+    }
+    return null;
+  }
+
+  // ---- Duration ピッカー（ボトムシートで返す）----
+  Future<Duration?> _pickDurationBottomSheet(Duration initial) async {
+    final hoursController = TimeColumnController(
+      initialValue: initial.inHours,
+      minValue: 0,
+      maxValue: 23,
+    );
+    final minutesController = TimeColumnController(
+      initialValue: initial.inMinutes % 60,
+      minValue: 0,
+      maxValue: 59,
+    );
+
+    Duration temp = initial;
+
+    final picked = await showModalBottomSheet<Duration>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('学習時間'),
+                    Row(
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.of(context).pop(null),
+                          child: const Text('キャンセル'),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.of(context).pop(temp),
+                          child: const Text('完了'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              TimeDurationPicker(
+                columnSpacing: 12,
+                columns: [
+                  TimeColumnConfig.hours(
+                    controller: hoursController,
+                    width: 90,
+                    valueFormatter: (h) => '$h時間',
+                  ),
+                  TimeColumnConfig.minutes(
+                    controller: minutesController,
+                    width: 80,
+                    valueFormatter: (m) => '$m分',
+                  ),
+                ],
+                onChanged: (values) {
+                  temp = Duration(hours: values[0], minutes: values[1]);
+                },
+              ),
+              const SizedBox(height: 12),
+            ],
+          ),
+        );
+      },
+    );
+
+    hoursController.dispose();
+    minutesController.dispose();
+    return picked;
+  }
+
+  Future<bool> _confirmDelete(String message) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('確認'),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('キャンセル'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('削除'),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
+
+  // ---- ログ追加 ----
+  void _addLog() {
+    final subjectId = _selectedSubjectId;
+    if (subjectId == null) return;
+
+    final minutes = _duration.inMinutes;
+    if (minutes == 0) return;
+
+    final memo = _memoController.text.trim();
+
+    setState(() {
+      _logs.add(
+        StudyLog(
+          id: DateTime.now().microsecondsSinceEpoch,
+          subjectId: subjectId,
+          durationMinutes: minutes,
+          memo: memo,
+          createdAt: DateTime.now(),
+        ),
+      );
+      _duration = Duration.zero;
+    });
+
+    _memoController.clear();
+  }
+
+  // ---- 学習項目追加 ----
+  void _addSubject() {
+    final name = _newSubjectController.text.trim();
+    if (name.isEmpty) return;
+
+    final normalized = _normalizeSubjectName(name);
+    final exists = _subjects.any((s) => s.normalizedName == normalized);
+    if (exists) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('すでに同じ項目が存在します（大文字小文字・空白は同一扱い）')),
+      );
+      return;
+    }
+
+    final id = DateTime.now().microsecondsSinceEpoch;
+    setState(() {
+      _subjects.add(Subject(id: id, name: name, normalizedName: normalized));
+      _selectedSubjectId ??= id;
+    });
+
+    _newSubjectController.clear();
+  }
+
+  // ---- 学習項目削除（ログで使ってたら不可） ----
+  Future<void> _deleteSubject(Subject subject) async {
+    final used = _logs.any((l) => l.subjectId == subject.id);
+    if (used) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('この項目はログで使用中のため削除できません')));
+      return;
+    }
+
+    final ok = await _confirmDelete('「${subject.name}」を削除しますか？');
+    if (!ok) return;
+
+    setState(() {
+      _subjects.removeWhere((s) => s.id == subject.id);
+      if (_selectedSubjectId == subject.id) {
+        _selectedSubjectId = _subjects.isEmpty ? null : _subjects.first.id;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('学習進捗'),
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: '記録'),
+              Tab(text: '項目'),
+            ],
+          ),
+        ),
+        body: TabBarView(children: [_buildLogsTab(), _buildSubjectsTab()]),
+      ),
+    );
+  }
+
+  Widget _buildLogsTab() {
+    final subjects = _subjects;
+
+    return Column(
+      children: [
+        // 入力エリア
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              DropdownButtonFormField<int>(
+                value: _selectedSubjectId,
+                items: subjects
+                    .map(
+                      (s) => DropdownMenuItem(value: s.id, child: Text(s.name)),
+                    )
+                    .toList(),
+                onChanged: (v) => setState(() => _selectedSubjectId = v),
+                decoration: const InputDecoration(
+                  labelText: '学習項目',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () async {
+                  final picked = await _pickDurationBottomSheet(_duration);
+                  if (picked == null) return;
+                  setState(() => _duration = picked);
+                },
+                child: InputDecorator(
+                  decoration: const InputDecoration(
+                    labelText: '学習時間',
+                    border: OutlineInputBorder(),
+                  ),
+                  child: Text(
+                    _duration.inMinutes == 0
+                        ? '選択してください'
+                        : _formatMinutes(_duration.inMinutes),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _memoController,
+                decoration: const InputDecoration(
+                  labelText: 'メモ（任意）',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _addLog,
+                  child: const Text('追加'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        // 一覧
+        Expanded(
+          child: ListView.builder(
+            itemCount: _logs.length,
+            itemBuilder: (context, index) {
+              final log = _logs[_logs.length - 1 - index]; // 新しい順に見せる
+              final subject = _findSubject(log.subjectId);
+              final title = subject?.name ?? '(削除済みの項目)';
+              final subtitle =
+                  '${_formatMinutes(log.durationMinutes)}  ・  ${_formatDateTime(log.createdAt)}';
+
+              return Dismissible(
+                key: ValueKey(log.id),
+                direction: DismissDirection.endToStart,
+                confirmDismiss: (_) => _confirmDelete('この記録を削除しますか？'),
+                onDismissed: (_) {
+                  setState(() {
+                    _logs.removeWhere((l) => l.id == log.id);
+                  });
+                },
+                background: Container(
+                  alignment: Alignment.centerRight,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: const Icon(Icons.delete),
+                ),
+                child: ListTile(
+                  title: Text(title),
+                  subtitle: Text(subtitle),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete),
+                    onPressed: () async {
+                      final ok = await _confirmDelete('この記録を削除しますか？');
+                      if (!ok) return;
+                      setState(() {
+                        _logs.removeWhere((l) => l.id == log.id);
+                      });
+                    },
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSubjectsTab() {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _newSubjectController,
+                  decoration: const InputDecoration(
+                    labelText: '新しい学習項目',
+                    border: OutlineInputBorder(),
+                  ),
+                  onSubmitted: (_) => _addSubject(),
+                ),
+              ),
+              const SizedBox(width: 12),
+              ElevatedButton(onPressed: _addSubject, child: const Text('追加')),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: ListView.builder(
+            itemCount: _subjects.length,
+            itemBuilder: (context, index) {
+              final s = _subjects[index];
+              return ListTile(
+                title: Text(s.name),
+                subtitle: Text('キー: ${s.normalizedName}'),
+                trailing: IconButton(
+                  icon: const Icon(Icons.delete),
+                  onPressed: () => _deleteSubject(s),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
