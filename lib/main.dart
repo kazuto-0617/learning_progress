@@ -3,13 +3,12 @@ import 'package:flutter_time_duration_picker/flutter_time_duration_picker.dart';
 
 /// 学習項目（マスタ）
 class Subject {
-  Subject({required this.id, required this.name, required this.normalizedName});
+  Subject({required this.id, required this.name});
 
   final int id;
   String name;
 
-  /// 重複チェック用（English / english を同一扱いにする等）
-  final String normalizedName;
+  String get normalizedName => _normalizeSubjectName(name);
 }
 
 /// 学習ログ（記録）
@@ -29,6 +28,8 @@ class StudyLog {
   final DateTime createdAt;
 }
 
+String _normalizeSubjectName(String s) => s.trim().toLowerCase();
+
 void main() {
   runApp(const LearningProgressApp());
 }
@@ -41,7 +42,11 @@ class LearningProgressApp extends StatelessWidget {
     return MaterialApp(
       title: '学習進捗アプリ',
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFFF7B787),
+          dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+        ),
+        scaffoldBackgroundColor: const Color(0xFFFFFBF7),
         useMaterial3: true,
       ),
       home: const HomeScreen(),
@@ -74,12 +79,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
     // 初期データ（仮）
     _subjects.addAll([
-      Subject(id: 1, name: '英語', normalizedName: _normalizeSubjectName('英語')),
-      Subject(
-        id: 2,
-        name: 'Flutter',
-        normalizedName: _normalizeSubjectName('Flutter'),
-      ),
+      Subject(id: 1, name: '英語'),
+      Subject(id: 2, name: 'Flutter'),
     ]);
 
     _selectedSubjectId = _subjects.first.id;
@@ -91,10 +92,6 @@ class _HomeScreenState extends State<HomeScreen> {
     _newSubjectController.dispose();
     super.dispose();
   }
-
-  // ---- 文字の正規化（最低限：前後空白＋小文字）----
-  // ※「英語」と「English」を同一扱いにするのは別途“別名/同義語”設計が必要
-  String _normalizeSubjectName(String s) => s.trim().toLowerCase();
 
   // ---- 表示用フォーマット ----
   String _formatMinutes(int total) {
@@ -120,6 +117,51 @@ class _HomeScreenState extends State<HomeScreen> {
       if (s.id == id) return s;
     }
     return null;
+  }
+
+  int _calculateTotalMinutes() {
+    var total = 0;
+    for (final log in _logs) {
+      total += log.durationMinutes;
+    }
+    return total;
+  }
+
+  int _calculateTodayMinutes() {
+    final now = DateTime.now();
+
+    var total = 0;
+    for (final log in _logs) {
+      if (DateUtils.isSameDay(log.createdAt, now)) {
+        total += log.durationMinutes;
+      }
+    }
+    return total;
+  }
+
+  int _calculateLast7DaysMinutes() {
+    final now = DateTime.now();
+    final startDate = DateUtils.dateOnly(now).subtract(const Duration(days: 6));
+
+    var total = 0;
+    for (final log in _logs) {
+      final logDate = DateUtils.dateOnly(log.createdAt);
+      if (!logDate.isBefore(startDate)) {
+        total += log.durationMinutes;
+      }
+    }
+    return total;
+  }
+
+  Map<int, int> _calculateMinutesBySubject() {
+    final result = <int, int>{};
+
+    for (final log in _logs) {
+      result[log.subjectId] =
+          (result[log.subjectId] ?? 0) + log.durationMinutes;
+    }
+
+    return result;
   }
 
   // ---- Duration ピッカー（ボトムシートで返す）----
@@ -262,7 +304,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final id = DateTime.now().microsecondsSinceEpoch;
     setState(() {
-      _subjects.add(Subject(id: id, name: name, normalizedName: normalized));
+      _subjects.add(Subject(id: id, name: name));
       _selectedSubjectId ??= id;
     });
 
@@ -293,7 +335,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('学習進捗'),
@@ -301,10 +343,13 @@ class _HomeScreenState extends State<HomeScreen> {
             tabs: [
               Tab(text: '記録'),
               Tab(text: '項目'),
+              Tab(text: '進捗'),
             ],
           ),
         ),
-        body: TabBarView(children: [_buildLogsTab(), _buildSubjectsTab()]),
+        body: TabBarView(
+          children: [_buildLogsTab(), _buildSubjectsTab(), _buildProgressTab()],
+        ),
       ),
     );
   }
@@ -459,6 +504,77 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildProgressTab() {
+    final totalMinutes = _calculateTotalMinutes();
+    final todayMinutes = _calculateTodayMinutes();
+    final last7DaysMinutes = _calculateLast7DaysMinutes();
+    final minutesBySubject = _calculateMinutesBySubject();
+
+    final subjectIds = minutesBySubject.keys.toList()
+      ..sort(
+        (a, b) =>
+            (minutesBySubject[b] ?? 0).compareTo(minutesBySubject[a] ?? 0),
+      );
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  title: const Text('累計学習時間'),
+                  trailing: Text(_formatMinutes(totalMinutes)),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  title: const Text('今日の学習時間'),
+                  trailing: Text(_formatMinutes(todayMinutes)),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  title: const Text('直近7日間の学習時間'),
+                  trailing: Text(_formatMinutes(last7DaysMinutes)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const ListTile(title: Text('科目別の累計学習時間')),
+                  const Divider(height: 1),
+                  if (subjectIds.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text('まだ記録がありません'),
+                    )
+                  else
+                    ...subjectIds.map((subjectId) {
+                      final subject = _findSubject(subjectId);
+                      final subjectName = subject?.name ?? '(不明な項目)';
+                      final minutes = minutesBySubject[subjectId] ?? 0;
+
+                      return ListTile(
+                        title: Text(subjectName),
+                        trailing: Text(_formatMinutes(minutes)),
+                      );
+                    }),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
