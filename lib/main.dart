@@ -1,5 +1,8 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_time_duration_picker/flutter_time_duration_picker.dart';
+
+import 'firebase_options.dart';
 
 /// 学習項目（マスタ）
 class Subject {
@@ -30,7 +33,11 @@ class StudyLog {
 
 String _normalizeSubjectName(String s) => s.trim().toLowerCase();
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+
   runApp(const LearningProgressApp());
 }
 
