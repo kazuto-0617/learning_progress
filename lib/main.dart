@@ -39,6 +39,15 @@ class StudyLog {
   final int durationMinutes;
   final String memo;
   final DateTime createdAt;
+
+  Map<String, dynamic> toMap() {
+    return {
+      'subjectId': subjectId,
+      'durationMinutes': durationMinutes,
+      'memo': memo,
+      'createdAt': createdAt,
+    };
+  }
 }
 
 String _normalizeSubjectName(String s) => s.trim().toLowerCase();
@@ -55,6 +64,11 @@ final _firestore = FirebaseFirestore.instance;
 CollectionReference<Map<String, dynamic>> _subjectsRef() {
   final uid = FirebaseAuth.instance.currentUser!.uid;
   return _firestore.collection('users').doc(uid).collection('subjects');
+}
+
+CollectionReference<Map<String, dynamic>> _studyLogsRef() {
+  final uid = FirebaseAuth.instance.currentUser!.uid;
+  return _firestore.collection('users').doc(uid).collection('studyLogs');
 }
 
 Future<void> main() async {
@@ -313,7 +327,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ---- ログ追加 ----
-  void _addLog() {
+  Future<void> _addLog() async {
     final subjectId = _selectedSubjectId;
     if (subjectId == null) return;
 
@@ -322,20 +336,37 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final memo = _memoController.text.trim();
 
-    setState(() {
-      _logs.add(
-        StudyLog(
-          docId: DateTime.now().microsecondsSinceEpoch.toString(),
-          subjectId: subjectId,
-          durationMinutes: minutes,
-          memo: memo,
-          createdAt: DateTime.now(),
-        ),
-      );
-      _duration = Duration.zero;
-    });
+    final docRef = _studyLogsRef().doc();
+    final log = StudyLog(
+      docId: docRef.id,
+      subjectId: subjectId,
+      durationMinutes: minutes,
+      memo: memo,
+      createdAt: DateTime.now(),
+    );
 
-    _memoController.clear();
+    try {
+      await docRef.set(log.toMap());
+
+      if (!mounted) return;
+
+      setState(() {
+        _logs.add(log);
+        _duration = Duration.zero;
+      });
+
+      _memoController.clear();
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('学習記録を保存しました')));
+    } on FirebaseException catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('保存に失敗しました: ${e.code}')));
+    }
   }
 
   // ---- 学習項目追加 ----
