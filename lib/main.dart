@@ -18,6 +18,10 @@ class Subject {
   Map<String, dynamic> toMap() {
     return {'name': name};
   }
+
+  Subject.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc)
+    : docId = doc.id,
+      name = doc.data()!['name'] as String;
 }
 
 /// 学習ログ（記録）
@@ -104,14 +108,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-
-    // 初期データ（仮）
-    _subjects.addAll([
-      Subject(docId: 'temp-english', name: '英語'),
-      Subject(docId: 'temp-flutter', name: 'Flutter'),
-    ]);
-
-    _selectedSubjectId = _subjects.first.docId;
+    _loadSubjects();
   }
 
   @override
@@ -119,6 +116,31 @@ class _HomeScreenState extends State<HomeScreen> {
     _memoController.dispose();
     _newSubjectController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadSubjects() async {
+    try {
+      final snapshot = await _subjectsRef().get();
+      final subjects = snapshot.docs
+          .map((doc) => Subject.fromDoc(doc))
+          .toList();
+
+      if (!mounted) return;
+
+      setState(() {
+        _subjects
+          ..clear()
+          ..addAll(subjects);
+
+        _selectedSubjectId = _subjects.isEmpty ? null : _subjects.first.docId;
+      });
+    } on FirebaseException catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('科目の読み込みに失敗しました: ${e.code}')));
+    }
   }
 
   // ---- 表示用フォーマット ----
