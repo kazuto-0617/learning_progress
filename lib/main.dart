@@ -4,12 +4,13 @@ import 'package:flutter_time_duration_picker/flutter_time_duration_picker.dart';
 
 import 'firebase_options.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 /// 学習項目（マスタ）
 class Subject {
-  Subject({required this.id, required this.name});
+  Subject({required this.docId, required this.name});
 
-  final int id;
+  final String docId;
   String name;
 
   String get normalizedName => _normalizeSubjectName(name);
@@ -18,15 +19,15 @@ class Subject {
 /// 学習ログ（記録）
 class StudyLog {
   StudyLog({
-    required this.id,
+    required this.docId,
     required this.subjectId,
     required this.durationMinutes,
     required this.memo,
     required this.createdAt,
   });
 
-  final int id;
-  final int subjectId;
+  final String docId;
+  final String subjectId;
   final int durationMinutes;
   final String memo;
   final DateTime createdAt;
@@ -82,7 +83,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final List<Subject> _subjects = [];
   final List<StudyLog> _logs = [];
 
-  int? _selectedSubjectId;
+  String? _selectedSubjectId;
 
   // ---- 入力状態 ----
   Duration _duration = Duration.zero;
@@ -95,11 +96,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
     // 初期データ（仮）
     _subjects.addAll([
-      Subject(id: 1, name: '英語'),
-      Subject(id: 2, name: 'Flutter'),
+      Subject(docId: 'temp-english', name: '英語'),
+      Subject(docId: 'temp-flutter', name: 'Flutter'),
     ]);
 
-    _selectedSubjectId = _subjects.first.id;
+    _selectedSubjectId = _subjects.first.docId;
   }
 
   @override
@@ -128,9 +129,9 @@ class _HomeScreenState extends State<HomeScreen> {
     return '$y/$mo/$d $h:$mi';
   }
 
-  Subject? _findSubject(int id) {
+  Subject? _findSubject(String docId) {
     for (final s in _subjects) {
-      if (s.id == id) return s;
+      if (s.docId == docId) return s;
     }
     return null;
   }
@@ -169,8 +170,8 @@ class _HomeScreenState extends State<HomeScreen> {
     return total;
   }
 
-  Map<int, int> _calculateMinutesBySubject() {
-    final result = <int, int>{};
+  Map<String, int> _calculateMinutesBySubject() {
+    final result = <String, int>{};
 
     for (final log in _logs) {
       result[log.subjectId] =
@@ -291,7 +292,7 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _logs.add(
         StudyLog(
-          id: DateTime.now().microsecondsSinceEpoch,
+          docId: DateTime.now().microsecondsSinceEpoch.toString(),
           subjectId: subjectId,
           durationMinutes: minutes,
           memo: memo,
@@ -318,10 +319,10 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    final id = DateTime.now().microsecondsSinceEpoch;
+    final docId = DateTime.now().microsecondsSinceEpoch.toString();
     setState(() {
-      _subjects.add(Subject(id: id, name: name));
-      _selectedSubjectId ??= id;
+      _subjects.add(Subject(docId: docId, name: name));
+      _selectedSubjectId ??= docId;
     });
 
     _newSubjectController.clear();
@@ -329,7 +330,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // ---- 学習項目削除（ログで使ってたら不可） ----
   Future<void> _deleteSubject(Subject subject) async {
-    final used = _logs.any((l) => l.subjectId == subject.id);
+    final used = _logs.any((l) => l.subjectId == subject.docId);
     if (used) {
       ScaffoldMessenger.of(
         context,
@@ -341,9 +342,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!ok) return;
 
     setState(() {
-      _subjects.removeWhere((s) => s.id == subject.id);
-      if (_selectedSubjectId == subject.id) {
-        _selectedSubjectId = _subjects.isEmpty ? null : _subjects.first.id;
+      _subjects.removeWhere((s) => s.docId == subject.docId);
+      if (_selectedSubjectId == subject.docId) {
+        _selectedSubjectId = _subjects.isEmpty ? null : _subjects.first.docId;
       }
     });
   }
@@ -380,11 +381,12 @@ class _HomeScreenState extends State<HomeScreen> {
           padding: const EdgeInsets.all(16),
           child: Column(
             children: [
-              DropdownButtonFormField<int>(
+              DropdownButtonFormField<String>(
                 value: _selectedSubjectId,
                 items: subjects
                     .map(
-                      (s) => DropdownMenuItem(value: s.id, child: Text(s.name)),
+                      (s) =>
+                          DropdownMenuItem(value: s.docId, child: Text(s.name)),
                     )
                     .toList(),
                 onChanged: (v) => setState(() => _selectedSubjectId = v),
@@ -445,12 +447,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   '${_formatMinutes(log.durationMinutes)}  ・  ${_formatDateTime(log.createdAt)}';
 
               return Dismissible(
-                key: ValueKey(log.id),
+                key: ValueKey(log.docId),
                 direction: DismissDirection.endToStart,
                 confirmDismiss: (_) => _confirmDelete('この記録を削除しますか？'),
                 onDismissed: (_) {
                   setState(() {
-                    _logs.removeWhere((l) => l.id == log.id);
+                    _logs.removeWhere((l) => l.docId == log.docId);
                   });
                 },
                 background: Container(
@@ -467,7 +469,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       final ok = await _confirmDelete('この記録を削除しますか？');
                       if (!ok) return;
                       setState(() {
-                        _logs.removeWhere((l) => l.id == log.id);
+                        _logs.removeWhere((l) => l.docId == log.docId);
                       });
                     },
                   ),
