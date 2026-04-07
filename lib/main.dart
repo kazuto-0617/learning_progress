@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_time_duration_picker/flutter_time_duration_picker.dart';
 
 import 'firebase_options.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 /// 学習項目（マスタ）
 class Subject {
@@ -32,11 +33,19 @@ class StudyLog {
 }
 
 String _normalizeSubjectName(String s) => s.trim().toLowerCase();
+Future<void> _signInAnonymouslyIfNeeded() async {
+  final auth = FirebaseAuth.instance;
+
+  if (auth.currentUser != null) return;
+
+  await auth.signInAnonymously();
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  await _signInAnonymouslyIfNeeded();
 
   runApp(const LearningProgressApp());
 }
