@@ -42,6 +42,13 @@ Future<void> _signInAnonymouslyIfNeeded() async {
   await auth.signInAnonymously();
 }
 
+final _firestore = FirebaseFirestore.instance;
+
+CollectionReference<Map<String, dynamic>> _subjectsRef() {
+  final uid = FirebaseAuth.instance.currentUser!.uid;
+  return _firestore.collection('users').doc(uid).collection('subjects');
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
