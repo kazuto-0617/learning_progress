@@ -14,6 +14,10 @@ class Subject {
   String name;
 
   String get normalizedName => _normalizeSubjectName(name);
+
+  Map<String, dynamic> toMap() {
+    return {'name': name};
+  }
 }
 
 /// 学習ログ（記録）
@@ -313,7 +317,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ---- 学習項目追加 ----
-  void _addSubject() {
+  Future<void> _addSubject() async {
     final name = _newSubjectController.text.trim();
     if (name.isEmpty) return;
 
@@ -326,13 +330,31 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    final docId = DateTime.now().microsecondsSinceEpoch.toString();
-    setState(() {
-      _subjects.add(Subject(docId: docId, name: name));
-      _selectedSubjectId ??= docId;
-    });
+    final docRef = _subjectsRef().doc();
+    final subject = Subject(docId: docRef.id, name: name);
 
-    _newSubjectController.clear();
+    try {
+      await docRef.set(subject.toMap());
+
+      if (!mounted) return;
+
+      setState(() {
+        _subjects.add(subject);
+        _selectedSubjectId ??= subject.docId;
+      });
+
+      _newSubjectController.clear();
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('学習項目を保存しました')));
+    } on FirebaseException catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('保存に失敗しました: ${e.code}')));
+    }
   }
 
   // ---- 学習項目削除（ログで使ってたら不可） ----
