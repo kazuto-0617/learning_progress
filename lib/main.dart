@@ -48,6 +48,13 @@ class StudyLog {
       'createdAt': createdAt,
     };
   }
+
+  StudyLog.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc)
+    : docId = doc.id,
+      subjectId = doc.data()!['subjectId'] as String,
+      durationMinutes = doc.data()!['durationMinutes'] as int,
+      memo = doc.data()!['memo'] as String,
+      createdAt = (doc.data()!['createdAt'] as Timestamp).toDate();
 }
 
 String _normalizeSubjectName(String s) => s.trim().toLowerCase();
@@ -123,6 +130,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _loadSubjects();
+    _loadStudyLogs();
   }
 
   @override
@@ -154,6 +162,28 @@ class _HomeScreenState extends State<HomeScreen> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('科目の読み込みに失敗しました: ${e.code}')));
+    }
+  }
+
+  Future<void> _loadStudyLogs() async {
+    try {
+      final snapshot = await _studyLogsRef().get();
+      final logs = snapshot.docs.map((doc) => StudyLog.fromDoc(doc)).toList()
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+      if (!mounted) return;
+
+      setState(() {
+        _logs
+          ..clear()
+          ..addAll(logs);
+      });
+    } on FirebaseException catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('記録の読み込みに失敗しました: ${e.code}')));
     }
   }
 
